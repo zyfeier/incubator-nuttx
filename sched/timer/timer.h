@@ -106,7 +106,7 @@ DECLARE_PER_CPU_BMP(spinlock_t, g_locktimers);
 
 void timer_initialize(void);
 void timer_deleteall(pid_t pid);
-int timer_release(FAR struct posix_timer_s *timer);
+int timer_release(FAR struct posix_timer_s *timer, bool delay);
 FAR struct posix_timer_s *timer_gethandle(timer_t timerid);
 
 #if CONFIG_SCHED_CRITMONITOR_MAXTIME_THREAD >= 0
