@@ -71,6 +71,7 @@
 #include "signal/signal.h"
 #include "mqueue/mqueue.h"
 #include "task/task.h"
+#include "timer/timer.h"
 #include "event/event.h"
 
 /****************************************************************************
@@ -462,6 +463,10 @@ void nxtask_kcancel(void)
   /* As _exit(), but the other threads of the group stay: a task that
    * nxtask_delete() ends does not end its group.
    */
+
+#ifndef CONFIG_DISABLE_POSIX_TIMERS
+  timer_deleteall(tcb->pid);
+#endif
 
   enter_critical_section();
   atomic_or(&tcb->shared_flags, TCB_FLAG_EXIT_PROCESSING);

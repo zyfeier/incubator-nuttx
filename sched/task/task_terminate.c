@@ -38,6 +38,7 @@
 #include "sched/sched.h"
 #include "signal/signal.h"
 #include "task/task.h"
+#include "timer/timer.h"
 
 /****************************************************************************
  * Private Types
@@ -150,6 +151,16 @@ int nxtask_terminate(pid_t pid)
    */
 
   nxsched_put_tcb(dtcb);
+
+#ifndef CONFIG_DISABLE_POSIX_TIMERS
+  /* Release any timers that the task might hold.  We do this
+   * before release the PID because it may still be trying to
+   * deliver signals.
+   */
+
+  timer_deleteall(dtcb->pid);
+#endif
+
   nxsched_releasepid(pid);
 
   flags = enter_critical_section();
