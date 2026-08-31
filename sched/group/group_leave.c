@@ -167,10 +167,6 @@ static inline void group_release(FAR struct task_group_s *group)
       group->tg_bininfo = NULL;
     }
 #endif
-
-  /* Mark the group as deleted now */
-
-  group->tg_flags |= GROUP_FLAG_DELETED;
 }
 
 /****************************************************************************
@@ -268,7 +264,6 @@ void group_leave(FAR struct tcb_s *tcb)
 #endif
 
           group_release(group);
-          tcb->flags |= TCB_FLAG_FREE_GROUP;
         }
     }
 }
@@ -296,25 +291,24 @@ void group_leave(FAR struct tcb_s *tcb)
 
 void group_drop(FAR struct task_group_s *group)
 {
-#if defined(CONFIG_SCHED_WAITPID) && !defined(CONFIG_SCHED_HAVE_PARENT)
-  /* If there are threads waiting for this group to be freed, then we cannot
-   * yet free the memory resources.  Instead just mark the group deleted
-   * and wait for those threads complete their waits.
+  /* Free the group when tg_refs reaches zero.  Every group member holds one
+   * reference (the main task's is taken in group_allocate, each pthread's
+   * in group_join) and drops it here, so the count reaching zero means the
+   * last member is gone and group_release() has already run.
    */
 
-  if (group->tg_nwaiters > 0)
+  if (atomic_sub(&group->tg_refs, 1) == 1)
     {
-      /* Hold the group still */
+#if defined(CONFIG_SCHED_WAITPID) && !defined(CONFIG_SCHED_HAVE_PARENT)
+      /* Keep the group until pending waitpid() waiters have drained. */
 
-      sinfo("Keep group %p (waiters > 0)\n", group);
-    }
-  else
+      if (group->tg_nwaiters > 0)
+        {
+          sinfo("Keep group %p (waiters > 0)\n", group);
+          return;
+        }
 #endif
 
-  /* Finally, if no one needs the group and it has been deleted, remove it */
-
-  if (group->tg_flags & GROUP_FLAG_DELETED)
-    {
 #ifdef CONFIG_SIGNAL_FD
       /* Free the lazily-allocated signalfd poll waiter array, if any. */
 

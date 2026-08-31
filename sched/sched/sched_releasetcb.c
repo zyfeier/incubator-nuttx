@@ -48,6 +48,7 @@
 static void release_tcb_cb(FAR void *arg)
 {
   FAR struct tcb_s *tcb = arg;
+  FAR struct task_group_s *group = tcb->group;
   int ttype = tcb->flags & TCB_FLAG_TTYPE_MASK;
 
   /* Delete the thread's stack if one has been allocated */
@@ -85,9 +86,20 @@ static void release_tcb_cb(FAR void *arg)
   addrenv_leave(tcb);
 #endif
 
-  if (tcb->flags & TCB_FLAG_FREE_GROUP)
+  /* All accesses to tcb->group are done; null it out before dropping the
+   * group reference so any subsequent stray access faults visibly rather
+   * than silently reading stale data.
+   */
+
+  tcb->group = NULL;
+
+  /* Kernel threads share the static g_kthread_group, which is never
+   * ref-counted and must never be freed.
+   */
+
+  if (group != NULL && ttype != TCB_FLAG_TTYPE_KERNEL)
     {
-      group_drop(tcb->group);
+      group_drop(group);
     }
 }
 

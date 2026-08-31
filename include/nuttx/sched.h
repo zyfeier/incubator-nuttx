@@ -109,7 +109,6 @@
 #define TCB_FLAG_UNINTERRUPTIBLE   (1 << 8)                      /* Bit 8: Blocking wait ignores signals */
 #define TCB_FLAG_EXIT_COUNTED      (1 << 9)                      /* Bit 9: Counted as exited in group */
 #define TCB_FLAG_USER_FAULT        (1 << 10)                     /* Bit 10: Bad user address in syscall */
-#define TCB_FLAG_FREE_GROUP        (1 << 11)                     /* Bit 11: Free group before tcb free */
 
 /* Values for the struct tcb_s shared_flags bits.  Other tasks and CPUs
  * change them, so they are accessed with atomic operations.  They are
@@ -134,7 +133,6 @@
 
 #define GROUP_FLAG_NOCLDWAIT       (1 << 0)                      /* Bit 0: Do not retain child exit status */
 #define GROUP_FLAG_PRIVILEGED      (1 << 1)                      /* Bit 1: Group is privileged */
-#define GROUP_FLAG_DELETED         (1 << 2)                      /* Bit 2: Group has been deleted but not yet freed */
 #define GROUP_FLAG_EXITING         (1 << 3)                      /* Bit 3: Group exit is in progress */
 #define GROUP_FLAG_FD_BACKTRACE    (1 << 4)                      /* Bit 4: Enable FD backtrace for the group */
 #define GROUP_FLAG_SECURE_EXEC     (1 << 5)                      /* Bit 5: Secure (setuid/setgid) executable */
@@ -486,6 +484,7 @@ struct task_group_s
   pid_t tg_pid;                     /* The ID of the task within the group      */
   pid_t tg_ppid;                    /* This is the ID of the parent thread      */
   uint16_t tg_flags;                /* See GROUP_FLAG_* definitions             */
+  atomic_t tg_refs;                 /* Group lifetime reference count           */
 #ifdef CONFIG_SCHED_CAPABILITIES
   uint8_t tg_caps;                  /* See PR_CAP_* definitions                 */
 #endif

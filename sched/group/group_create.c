@@ -221,6 +221,8 @@ int group_allocate(FAR struct tcb_s *tcb, uint8_t ttype, size_t heapsize,
       return -ENOMEM;
     }
 
+  atomic_set(&group->tg_refs, 1);
+
 #ifdef CONFIG_MM_TASK_HEAP
   if (ttype == TCB_FLAG_TTYPE_TASK)
     {
