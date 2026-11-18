@@ -25,6 +25,7 @@
  ****************************************************************************/
 
 #include <nuttx/config.h>
+#include <nuttx/sched.h>
 
 #include <sys/types.h>
 #include <sched.h>
@@ -238,12 +239,13 @@ int nxsig_kill_target(pid_t pid)
 
 int nxsig_kill(pid_t pid, int signo)
 {
+  int ret = -EINVAL;
+
 #if !defined(CONFIG_DISABLE_ALL_SIGNALS) && defined(CONFIG_SCHED_HAVE_PARENT)
   FAR struct tcb_s *rtcb = this_task();
 #endif
 #ifndef CONFIG_DISABLE_ALL_SIGNALS
   siginfo_t info;
-  int ret = -EINVAL;
 #endif
   int target;
 

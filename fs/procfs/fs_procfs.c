@@ -1050,6 +1050,12 @@ static int procfs_readdir(FAR struct inode *mountpt,
 
           pid_t pid = level0->pid[index];
 
+          if (!nxsched_verify_pid(pid))
+            {
+              ferr("ERROR: PID %d is no longer valid\n", pid);
+              return -ENOENT;
+            }
+
           /* Save the filename=pid and file type=directory */
 
           entry->d_type = DTYPE_DIRECTORY;
