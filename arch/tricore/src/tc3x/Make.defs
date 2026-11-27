@@ -20,10 +20,15 @@
 #
 ############################################################################
 
+CHIP_CSRCS += tc3x_boot.c
+CHIP_CSRCS += tc3x_clockconfig.c
 CHIP_CSRCS += tc3x_timerisr.c
 CHIP_CSRCS += tc3x_wdt.c
+<<<<<<< HEAD
 CHIP_CSRCS += tc3x_clockconfig.c
 CHIP_CSRCS += tc3x_gpio.c
+=======
+>>>>>>> 5c84049b7fd (arch/tricore: optimize multicore startup)
 
 include common/aurix/Make.defs
 
