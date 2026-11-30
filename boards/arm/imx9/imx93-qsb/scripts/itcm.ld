@@ -93,7 +93,7 @@ SECTIONS
         CONSTRUCTORS
         . = ALIGN(4);
         _edata = ABSOLUTE(.);
-    } > dtcm AT > itcm
+    } > dtcm AT > ocram
 
     .bss : {
         _sbss = ABSOLUTE(.);
