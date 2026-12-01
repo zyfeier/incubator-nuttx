@@ -165,35 +165,6 @@ SECTIONS
     KEEP(*(.eh_frame))
   } > pfls
 
-  /* Initialized data, small data (A0) first, copied from flash at startup */
-
-  .data :
-  {
-    _sdata = ABSOLUTE(.);
-    *(.sdata .sdata.*)
-    *(.zdata .zdata.*)
-    *(.data .data.*)
-    *(.gnu.linkonce.d.*)
-    . = ALIGN(4);
-    _edata = ABSOLUTE(.);
-  } > DATA AT > pfls
-
-  _data_flash = LOADADDR(.data);
-
-  .bss (NOLOAD) :
-  {
-    _sbss = ABSOLUTE(.);
-    *(.sbss .sbss.*)
-    *(.zbss .zbss.*)
-    *(.bss .bss.*)
-    *(.gnu.linkonce.b.*)
-    *(COMMON)
-    . = ALIGN(4);
-    _ebss = ABSOLUTE(.);
-  } > DATA
-
-  __a0_mem = _sdata + 32K;
-
 #ifdef CONFIG_PERCPU_SECTION
 
   /* Per-CPU data, one copy in the DSPR of every core at the offset of
@@ -225,6 +196,35 @@ SECTIONS
   _percpu_offset = -0x10000000;
 
 #endif
+
+  /* Initialized data, small data (A0) first, copied from flash at startup */
+
+  .data :
+  {
+    _sdata = ABSOLUTE(.);
+    *(.sdata .sdata.*)
+    *(.zdata .zdata.*)
+    *(.data .data.*)
+    *(.gnu.linkonce.d.*)
+    . = ALIGN(4);
+    _edata = ABSOLUTE(.);
+  } > DATA AT > pfls
+
+  _data_flash = LOADADDR(.data);
+
+  .bss (NOLOAD) :
+  {
+    _sbss = ABSOLUTE(.);
+    *(.sbss .sbss.*)
+    *(.zbss .zbss.*)
+    *(.bss .bss.*)
+    *(.gnu.linkonce.b.*)
+    *(COMMON)
+    . = ALIGN(4);
+    _ebss = ABSOLUTE(.);
+  } > DATA
+
+  __a0_mem = _sdata + 32K;
 
   .heap (NOLOAD) :
   {
