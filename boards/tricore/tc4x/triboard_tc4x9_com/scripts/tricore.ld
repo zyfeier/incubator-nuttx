@@ -50,7 +50,13 @@ MEMORY
 {
   pfls (rx!p) : ORIGIN = 0x80000000, LENGTH = 1024K
   dspr (w!xp) : ORIGIN = DSPR_ORIGIN, LENGTH = DSPR_LENGTH
-  dlmu (w!xp) : ORIGIN = 0x90020400, LENGTH = 171K
+  dspr_local (w!xp) : ORIGIN = 0xd0000000, LENGTH = 240K
+  /* The 0x8-0x9 cached window is per-CPU on TC4x: a secondary core
+   * accessing it does not reach CPU0's DLMU copy, so the shared kernel
+   * data has to live in the 0xB noncached window that all cores see.
+   */
+
+  dlmu (w!xp) : ORIGIN = 0xB0020400, LENGTH = 171K
 }
 
 REGION_ALIAS("DATA", dlmu)
@@ -66,6 +72,20 @@ __ustack      = __istack - __istack_size;
 
 __ustack_end  = __ustack - __ustack_size;
 __istack_end  = __istack - __istack_size;
+
+/* Per-CPU idle and interrupt stack tops consumed by __ustack_table and
+ * __istack_table: CPU0's layout mirrored to the DSPR window of every
+ * core.
+ */
+
+__ustack0 = __ustack;
+__istack0 = __istack;
+__ustack1 = 0x60000000 + (__ustack0 - 0x70000000);
+__istack1 = 0x60000000 + (__istack0 - 0x70000000);
+#if CONFIG_NCPUS > 2
+__ustack2 = 0x50000000 + (__ustack0 - 0x70000000);
+__istack2 = 0x50000000 + (__istack0 - 0x70000000);
+#endif
 
 /* Boot stack and single boot CSA in the PSPR, which the startup code uses
  * to disable the virtualization before it links the CSAs
@@ -146,6 +166,36 @@ SECTIONS
     KEEP(*(.eh_frame))
   } > pfls
 
+#ifdef CONFIG_PERCPU_SECTION
+
+  /* Per-CPU data in the local DSPR window: every core sees its own copy
+   * at the same address, which the copy and clear tables initialize in
+   * the global window of every core.
+   */
+
+  _ldata_percpu = LOADADDR(.percpu_data);
+  .percpu_data 0xd0000000 :
+  {
+    . = ALIGN(64);
+    _sdata_percpu = ABSOLUTE(.);
+    *(.data..percpu)
+    . = ALIGN(8);
+    _edata_percpu = ABSOLUTE(.);
+  } > dspr_local AT > pfls
+
+  .percpu_bss (NOLOAD) :
+  {
+    _sbss_percpu = ABSOLUTE(.);
+    *(.bss..percpu)
+    . = ALIGN(64);
+    _ebss_percpu = ABSOLUTE(.);
+  } > dspr_local
+
+  _percpu_size = _ebss_percpu - _sdata_percpu;
+  _percpu_offset = 0;
+
+#endif
+
   /* Initialized data, small data (A0) first, copied from flash at startup */
 
   .data :
@@ -175,7 +225,11 @@ SECTIONS
 
   __a0_mem = _sdata + 32K;
 
+#ifdef CONFIG_PERCPU_SECTION
+  .heap ORIGIN(dspr) + _percpu_size (NOLOAD) :
+#else
   .heap (NOLOAD) :
+#endif
   {
     . = ALIGN(8);
     _sheap = ABSOLUTE(.);
@@ -203,6 +257,16 @@ SECTIONS
     __clear_table = .;
     LONG(_sbss);
     LONG(_ebss - _sbss);
+#ifdef CONFIG_PERCPU_SECTION
+    LONG(0x70000000 + (_sbss_percpu - 0xd0000000));
+    LONG(_ebss_percpu - _sbss_percpu);
+    LONG(0x60000000 + (_sbss_percpu - 0xd0000000));
+    LONG(_ebss_percpu - _sbss_percpu);
+#  if CONFIG_NCPUS > 2
+    LONG(0x50000000 + (_sbss_percpu - 0xd0000000));
+    LONG(_ebss_percpu - _sbss_percpu);
+#  endif
+#endif
     LONG(0);
     LONG(-1);
   } > pfls
@@ -213,6 +277,19 @@ SECTIONS
     LONG(_data_flash);
     LONG(_sdata);
     LONG(_edata - _sdata);
+#ifdef CONFIG_PERCPU_SECTION
+    LONG(_ldata_percpu);
+    LONG(0x70000000 + (_sdata_percpu - 0xd0000000));
+    LONG(_edata_percpu - _sdata_percpu);
+    LONG(_ldata_percpu);
+    LONG(0x60000000 + (_sdata_percpu - 0xd0000000));
+    LONG(_edata_percpu - _sdata_percpu);
+#  if CONFIG_NCPUS > 2
+    LONG(_ldata_percpu);
+    LONG(0x50000000 + (_sdata_percpu - 0xd0000000));
+    LONG(_edata_percpu - _sdata_percpu);
+#  endif
+#endif
     LONG(0);
     LONG(0);
     LONG(-1);

@@ -36,6 +36,8 @@
 #include <arch/arch.h>
 #include <chip.h>
 
+#include <nuttx/mm/mm.h>
+
 #include "tricore_internal.h"
 
 /****************************************************************************
@@ -147,6 +149,22 @@ void tricore_boot_secondary(void)
 {
   tricore_tp_boot(this_cpu());
 
+#ifdef CONFIG_BMP
+  /* The per-CPU heap of this core: the CPU0 window layout mirrored to
+   * the base of this core's DSPR window.  The per-CPU heap descriptor
+   * keeps the heaps independent, so no lock is shared with CPU0.
+   */
+
+#  ifdef MM_KERNEL_USRHEAP_INIT
+  {
+    uintptr_t delta = 0 - ((uintptr_t)up_cpu_index() << 28);
+
+    umm_initialize((FAR void *)((uintptr_t)_sheap + delta),
+                   (uintptr_t)_eheap - (uintptr_t)_sheap);
+  }
+#  endif
+#endif
+
 #ifdef CONFIG_ARCH_HAVE_FPU
   tricore_fpuinit();
 #endif
@@ -168,6 +186,17 @@ void tricore_boot_secondary(void)
   tricore_mtcr(TRICORE_CPU_PSW, TRICORE_PSW_DEFAULT);
   UP_ISB();
 
+#ifdef CONFIG_BMP
+  /* The secondary CPUs park in the idle loop until the per-CPU scheduler
+   * picks them up; the boot CPU is the only one that brings up NuttX.
+   */
+
+  for (; ; )
+    {
+      up_idle();
+    }
+#else
   nx_start();
+#endif
 }
 #endif
