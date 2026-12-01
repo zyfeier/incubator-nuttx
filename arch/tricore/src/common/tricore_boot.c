@@ -35,6 +35,9 @@
 #include <arch/arch.h>
 #include <chip.h>
 
+#include <nuttx/mm/mm.h>
+#include <nuttx/percpu.h>
+
 #include "tricore_internal.h"
 
 /****************************************************************************
@@ -109,6 +112,32 @@ static void tricore_start_cores(void)
  ****************************************************************************/
 
 /****************************************************************************
+ * Name: tricore_percpu_init
+ *
+ * Description:
+ *   Initialize the per-CPU copy of the .percpu data and bss of this core.
+ *   Each core's copy lives at the offset of CPU0 in its own DSPR window.
+ *
+ ****************************************************************************/
+
+#ifdef CONFIG_BMP
+static void tricore_percpu_init(void)
+{
+#ifdef CONFIG_PERCPU_SECTION
+  int cpu = up_cpu_index();
+
+  memcpy((FAR void *)((uintptr_t)_sdata_percpu + PERCPU_OFFSET * cpu),
+         _ldata_percpu,
+         (uintptr_t)_edata_percpu - (uintptr_t)_sdata_percpu);
+  memset((FAR void *)((uintptr_t)_sbss_percpu + PERCPU_OFFSET * cpu),
+         0, (uintptr_t)_ebss_percpu - (uintptr_t)_sbss_percpu);
+#else
+#  warning "BMP requires CONFIG_PERCPU_SECTION on this architecture"
+#endif
+}
+#endif
+
+/****************************************************************************
  * Name: tricore_boot_primary
  *
  * Description:
@@ -120,6 +149,10 @@ static void tricore_start_cores(void)
 void tricore_boot_primary(void)
 {
   tricore_tp_boot(up_cpu_index());
+
+#ifdef CONFIG_BMP
+  tricore_percpu_init();
+#endif
 
   tricore_boot();
 
@@ -169,6 +202,24 @@ void tricore_boot_secondary(void)
 {
   tricore_tp_boot(up_cpu_index());
 
+#ifdef CONFIG_BMP
+  tricore_percpu_init();
+
+  /* The per-CPU heap of this core: the CPU0 window layout mirrored to
+   * the base of this core's DSPR window.  The per-CPU heap descriptor
+   * keeps the heaps independent, so no lock is shared with CPU0.
+   */
+
+#  ifdef MM_KERNEL_USRHEAP_INIT
+  {
+    uintptr_t delta = (uintptr_t)PERCPU_OFFSET * up_cpu_index();
+
+    umm_initialize((FAR void *)((uintptr_t)_sheap + delta),
+                   (uintptr_t)_eheap - (uintptr_t)_sheap);
+  }
+#  endif
+#endif
+
 #ifdef CONFIG_ARCH_HAVE_FPU
   tricore_fpuinit();
 #endif
@@ -190,6 +241,17 @@ void tricore_boot_secondary(void)
   tricore_mtcr(TRICORE_CPU_PSW, TRICORE_PSW_DEFAULT);
   UP_ISB();
 
+#ifdef CONFIG_BMP
+  /* The secondary CPUs park in the idle loop until the per-CPU scheduler
+   * picks them up; the boot CPU is the only one that brings up NuttX.
+   */
+
+  for (; ; )
+    {
+      up_idle();
+    }
+#else
   nx_start();
+#endif
 }
 #endif

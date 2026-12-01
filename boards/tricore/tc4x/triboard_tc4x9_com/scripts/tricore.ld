@@ -50,7 +50,12 @@ MEMORY
 {
   pfls (rx!p) : ORIGIN = 0x80000000, LENGTH = 1024K
   dspr (w!xp) : ORIGIN = DSPR_ORIGIN, LENGTH = DSPR_LENGTH
-  dlmu (w!xp) : ORIGIN = 0x90020400, LENGTH = 171K
+  /* The 0x8-0x9 cached window is per-CPU on TC4x: a secondary core
+   * accessing it does not reach CPU0's DLMU copy, so the shared kernel
+   * data has to live in the 0xB noncached window that all cores see.
+   */
+
+  dlmu (w!xp) : ORIGIN = 0xB0020400, LENGTH = 171K
 }
 
 REGION_ALIAS("DATA", dlmu)
@@ -66,6 +71,20 @@ __ustack      = __istack - __istack_size;
 
 __ustack_end  = __ustack - __ustack_size;
 __istack_end  = __istack - __istack_size;
+
+/* Per-CPU idle and interrupt stack tops consumed by __ustack_table and
+ * __istack_table: CPU0's layout mirrored to the DSPR window of every
+ * core.
+ */
+
+__ustack0 = __ustack;
+__istack0 = __istack;
+__ustack1 = 0x60000000 + (__ustack0 - 0x70000000);
+__istack1 = 0x60000000 + (__istack0 - 0x70000000);
+#if CONFIG_NCPUS > 2
+__ustack2 = 0x50000000 + (__ustack0 - 0x70000000);
+__istack2 = 0x50000000 + (__istack0 - 0x70000000);
+#endif
 
 /* Boot stack and single boot CSA in the PSPR, which the startup code uses
  * to disable the virtualization before it links the CSAs
@@ -174,6 +193,38 @@ SECTIONS
   } > DATA
 
   __a0_mem = _sdata + 32K;
+
+#ifdef CONFIG_PERCPU_SECTION
+
+  /* Per-CPU data, one copy in the DSPR of every core at the offset of
+   * CPU0, initialized by each core itself from the flash template.  The
+   * per-CPU offset of one CPU window selects the copy of every core:
+   * this_cpu_var() and per_cpu_var_smp() reach the copy of the running
+   * core and of the addressed core through the global windows with the
+   * stock percpu macros.
+   */
+
+  . = ALIGN(64);
+  _ldata_percpu = LOADADDR(.percpu_data);
+  .percpu_data :
+  {
+    _sdata_percpu = ABSOLUTE(.);
+    *(.data..percpu)
+    . = ALIGN(8);
+    _edata_percpu = ABSOLUTE(.);
+  } > dspr AT > pfls
+
+  .percpu_bss (NOLOAD) :
+  {
+    _sbss_percpu = ABSOLUTE(.);
+    *(.bss..percpu)
+    . = ALIGN(64);
+    _ebss_percpu = ABSOLUTE(.);
+  } > dspr
+
+  _percpu_offset = -0x10000000;
+
+#endif
 
   .heap (NOLOAD) :
   {

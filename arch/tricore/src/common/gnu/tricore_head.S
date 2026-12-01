@@ -333,8 +333,22 @@ tricore_boot_cpu:
 	mtcr	TRICORE_CPU_PSW, %d0			/* psw */
 	isync
 
+#if !defined(CONFIG_UP) && CONFIG_NCPUS > 1
+	/* The CSA region of this core is the CPU0 window shifted by the
+	 * core id step; %d15 still holds the core id from the stack table
+	 * selection above.
+	 */
+
+	mov	%d14, 1
+	sh	%d14, %d15, 28
+#endif
+
 	mov32d	%d1, __csa_begin
 	mov32d	%d2, __csa_end
+#if !defined(CONFIG_UP) && CONFIG_NCPUS > 1
+	add	%d1, %d1, %d14
+	add	%d2, %d2, %d14
+#endif
 	mov	%d0, %d1
 	addr2csa	%d0, %d4
 	mtcr	TRICORE_CPU_FCX, %d0			/* fcx */
@@ -386,9 +400,27 @@ __start_cpu:
 	mtcr	TRICORE_CPU_BTV, %d0
 	isync
 
+#if !defined(CONFIG_UP) && CONFIG_NCPUS > 1
+	/* The early boot runs on the PSPR of the running core: the CPU0
+	 * window symbols shifted by the core id step.
+	 */
+
+	mfcr	%d15, TRICORE_CPU_CORE_ID
+	extr.u	%d15, %d15, 0, 3
+	mov	%d14, 1
+	sh	%d14, %d14, 28
+#endif
+
 	mov32a	%a10, _pspr_ustack			/* sp = _pspr_ustack */
 	mov32d	%d2, _pspr_boot_csa
+#if !defined(CONFIG_UP) && CONFIG_NCPUS > 1
+	add	%d2, %d2, %d14
+#endif
 	addr2csa	%d2, %d4
+#if !defined(CONFIG_UP) && CONFIG_NCPUS > 1
+	mov.a	%a4, %d14
+	add.a	%a10, %a10, %a4
+#endif
 	mtcr	TRICORE_CPU_FCX, %d2			/* fcx = _pspr_boot_csa */
 	isync
 
@@ -406,6 +438,10 @@ __start_cpu:
 
 	mov32d	%d1, _pspr_boot_csa
 	mov32d	%d2, _pspr_boot_csa_end
+#if !defined(CONFIG_UP) && CONFIG_NCPUS > 1
+	add	%d1, %d1, %d14
+	add	%d2, %d2, %d14
+#endif
 
 	mov	%d3, %d1
 	addr2csa	%d3, %d4
