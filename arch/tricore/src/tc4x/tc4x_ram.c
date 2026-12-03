@@ -140,6 +140,13 @@ void tricore_ram_init(void)
   uint32_t partial = raminit & TC4X_RAMIN_MASK;
   int i;
 
+  /* The other cores start while CPU0 already runs from these RAMs */
+
+  if (up_cpu_index() != 0)
+    {
+      return;
+    }
+
   if (partial != 0 || (raminit & TC4X_RAMINSEL_CPU0) != 0)
     {
       tc4x_sram_clear(TC4X_SSH_CPU0_DSPR);
