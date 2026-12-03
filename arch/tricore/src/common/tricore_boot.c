@@ -69,6 +69,79 @@ static void tricore_tp_boot(int cpu)
   tricore_set_tls_info(val);
 }
 
+#if !defined(CONFIG_UP) && defined(CONFIG_ARCH_CHIP_TC4X)
+/****************************************************************************
+ * Name: tricore_grant_access
+ *
+ * Description:
+ *   On TC4x only CPU0 may write the peripherals and the memories of the
+ *   other CPUs after reset.  Let every CPU route and trigger interrupts
+ *   to every CPU, use the data scratchpad RAM and the DLMU of every CPU,
+ *   where the kernel data and the CSA frames are, and program the STM of
+ *   CPU0, which is the system timer: every CPU arms its alarm, so they
+ *   all need the STM and the SFRs of CPU0 the STM is in.
+ *
+ ****************************************************************************/
+
+static void tricore_grant_ranges(uintptr_t prot, uintptr_t cfg,
+                                 uintptr_t active, int nranges,
+                                 int nwords, uint32_t tags)
+{
+  uintptr_t range;
+  int r;
+  int i;
+
+  for (r = 0; r < nranges; r++)
+    {
+      range = active + r * TC4X_ACCEN_RANGE_SIZE;
+
+      putreg32(TC4X_PROT_SET(r, TC4X_PROT_STATE_RUN), prot);
+      putreg32(TC4X_PROT_SET(r, TC4X_PROT_STATE_CONFIG), prot);
+
+      for (i = 0; i < nwords; i++)
+        {
+          putreg32(getreg32(range + i * sizeof(uint32_t)),
+                   cfg + i * sizeof(uint32_t));
+        }
+
+      modreg32(tags, tags, cfg + TC4X_ACCEN_WRA);
+      putreg32(TC4X_PROT_SET(r, TC4X_PROT_STATE_RUN), prot);
+    }
+}
+
+static void tricore_grant_access(void)
+{
+  uint32_t tags = TC4X_CPU_TAGS_ALL(CONFIG_NCPUS);
+  int cpu;
+
+  for (cpu = 0; cpu < CONFIG_NCPUS; cpu++)
+    {
+      modreg32(tags, tags, TC4X_IR_ACCENSCFG_WRA(TRICORE_SRC_TOS_CPU(cpu)));
+      modreg32(tags, tags, TC4X_IR_ACCENSCTRL_WRA(TRICORE_SRC_TOS_CPU(cpu)));
+      modreg32(TC4X_CPU_TAGS(cpu), TC4X_CPU_TAGS(cpu),
+               TC4X_IR_ACCENSRB_WRA(cpu));
+
+      tricore_grant_ranges(TC4X_CPU_PROTSPRSE(cpu),
+                           TC4X_CPU_ACCENSPRCFG(cpu),
+                           TC4X_CPU_ACCENSPR(cpu, 0), TC4X_PROT_RANGES,
+                           TC4X_ACCEN_WORDS, tags);
+      tricore_grant_ranges(TC4X_CPU_PROTDLMUSE(cpu),
+                           TC4X_CPU_ACCENDLMUCFG(cpu),
+                           TC4X_CPU_ACCENDLMU(cpu, 0), TC4X_PROT_RANGES,
+                           TC4X_ACCEN_WORDS, tags);
+    }
+
+  tricore_grant_ranges(TC4X_CPU_PROTSFRSE(0), TC4X_CPU_ACCENSFRCFG(0),
+                       TC4X_CPU_ACCENSFR(0), TC4X_PROT_SFR_RANGES,
+                       TC4X_ACCEN_SFR_WORDS, tags);
+
+  putreg32(TC4X_PROT_STM(TC4X_PROT_STATE_RUN), TC4X_CPU_PROTSTMSE(0));
+  putreg32(TC4X_PROT_STM(TC4X_PROT_STATE_CONFIG), TC4X_CPU_PROTSTMSE(0));
+  modreg32(tags, tags, TC4X_CPU_ACCENSTMCFG_WRA(0));
+  putreg32(TC4X_PROT_STM(TC4X_PROT_STATE_RUN), TC4X_CPU_PROTSTMSE(0));
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -131,6 +204,14 @@ void tricore_boot_primary(void)
 
   tricore_mtcr(TRICORE_CPU_PSW, TRICORE_PSW_DEFAULT);
   UP_ISB();
+
+#if !defined(CONFIG_UP) && defined(CONFIG_ARCH_CHIP_TC4X)
+  /* Grant the cores access to each other's memories before the kernel
+   * releases them.
+   */
+
+  tricore_grant_access();
+#endif
 
   nx_start();
 }
