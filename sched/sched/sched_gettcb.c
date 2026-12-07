@@ -28,6 +28,8 @@
 
 #include <sched.h>
 
+#include <nuttx/kmalloc.h>
+
 #include "nuttx/irq.h"
 
 #include "sched/sched.h"
@@ -120,11 +122,13 @@ void nxsched_put_tcb(FAR struct tcb_s *tcb)
 
   DEBUGASSERT(atomic_read(&tcb->refs) > 0);
 
-  /* tcb may in EXIT_PROCESSING */
+  /* Reaching zero here means nxsched_release_tcb() already dropped the
+   * pid hash share: this was the last holder, free the TCB.
+   */
 
   if (atomic_sub(&tcb->refs, 1) == 1)
     {
-      nxsem_post(&tcb->exit_sem);
+      nxsched_free_tcb(tcb);
     }
 
   if (up_interrupt_context())
@@ -134,28 +138,14 @@ void nxsched_put_tcb(FAR struct tcb_s *tcb)
 
   tcb = this_task();
 
+  /* Drop the share that nxsched_get_tcb() counted on this task for
+   * the reference it held on the TCB above.  A task killed between
+   * its get and this put never runs it: its count stays, and with it
+   * the task holds its own TCB back from release.
+   */
+
   DEBUGASSERT(atomic_read(&tcb->refs) > 0);
-
-  /* this_task may be killed and in KILL_PROCESSING */
-
-  if (atomic_sub(&tcb->refs, 1) == 1 &&
-      (atomic_read(&tcb->shared_flags) & TCB_FLAG_KILL_PROCESSING))
-    {
-      nxsem_post(&tcb->exit_sem);
-
-      /* If the TCB is already in the exiting state, we
-       * should allow the exiting task to execute normally first.
-       * We stop the execution here.
-       *
-       * If it continues to run, it may happen that we obtain
-       * the TCB again and it gets killed.
-       */
-
-      for (; ; )
-        {
-          usleep(1000);
-        }
-    }
+  atomic_sub(&tcb->refs, 1);
 }
 
 FAR struct tcb_s *nxsched_get_tcb_by_index(int index)

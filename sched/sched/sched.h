@@ -341,6 +341,7 @@ void nxsched_add_blocked(FAR struct tcb_s *btcb, tstate_t task_state);
 void nxsched_remove_blocked(FAR struct tcb_s *btcb);
 int  nxsched_set_priority(FAR struct tcb_s *tcb, int sched_priority);
 void nxsched_releasepid(pid_t pid);
+void nxsched_free_tcb(FAR struct tcb_s *tcb);
 
 /* Release the vfork() parent suspended on this child, if there is one.
  * Called from nxsched_release_tcb(), the last point in the child's life --

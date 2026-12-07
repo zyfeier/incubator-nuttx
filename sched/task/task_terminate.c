@@ -63,6 +63,17 @@ static int terminat_handler(FAR void *cookie)
 
   flags = enter_critical_section();
 
+  /* The task can have ended by itself while the caller waited for this
+   * call: then its pid hash entry is gone.  The caller still holds a
+   * reference, so the TCB itself is valid.
+   */
+
+  if (g_pidhash[PIDHASH(tcb->pid)] != tcb)
+    {
+      leave_critical_section(flags);
+      return -ESRCH;
+    }
+
   /* The thread can have entered a system call meanwhile: then it ends
    * when the call is over.  It does not run now, so its flags can change.
    * A thread in its own end keeps TCB_FLAG_EXIT_PROCESSING: it can have
@@ -136,34 +147,23 @@ int nxtask_terminate(pid_t pid)
   uint8_t task_state;
   irqstate_t flags;
 
+  flags = enter_critical_section();
+
   /* Find for the TCB associated with matching PID */
 
   dtcb = nxsched_get_tcb(pid);
   if (!dtcb || (atomic_or(&dtcb->shared_flags, TCB_FLAG_EXIT_PROCESSING) &
                 TCB_FLAG_EXIT_PROCESSING) != 0)
     {
+      leave_critical_section(flags);
       nxsched_put_tcb(dtcb);
       return -ESRCH;
     }
 
-  /* Even if we decrease the reference count here, dtcb won't be released
-   * elsewhere, because it already has TCB_FLAG_EXIT_PROCESSING.
+  /* Keep the reference until the task is off its CPU: the SMP call
+   * below leaves the critical section, and the task can end by itself
+   * meanwhile.
    */
-
-  nxsched_put_tcb(dtcb);
-
-#ifndef CONFIG_DISABLE_POSIX_TIMERS
-  /* Release any timers that the task might hold.  We do this
-   * before release the PID because it may still be trying to
-   * deliver signals.
-   */
-
-  timer_deleteall(dtcb->pid);
-#endif
-
-  nxsched_releasepid(pid);
-
-  flags = enter_critical_section();
 
   /* The thread can have entered a system call since the caller looked at
    * it (pthread_completejoin() can block): it ends when the call is over.
@@ -178,14 +178,9 @@ int nxtask_terminate(pid_t pid)
         }
 
       leave_critical_section(flags);
+      nxsched_put_tcb(dtcb);
       return OK;
     }
-
-  /* Set under the lock, after the system call check: a thread that ends
-   * at the end of its call must not stop at its last nxsched_put_tcb().
-   */
-
-  atomic_or(&dtcb->shared_flags, TCB_FLAG_KILL_PROCESSING);
 
   /* Remove dtcb from tasklist, let remove_readtorun() do the job */
 
@@ -209,9 +204,8 @@ int nxtask_terminate(pid_t pid)
            * is over (terminat_handler()).
            */
 
-          atomic_and(&dtcb->shared_flags, ~TCB_FLAG_KILL_PROCESSING);
-
           leave_critical_section(flags);
+          nxsched_put_tcb(dtcb);
           return OK;
         }
       else if (ret < 0)
@@ -219,6 +213,7 @@ int nxtask_terminate(pid_t pid)
           /* Already terminate */
 
           leave_critical_section(flags);
+          nxsched_put_tcb(dtcb);
           return ret;
         }
 
@@ -233,6 +228,11 @@ int nxtask_terminate(pid_t pid)
       nxsched_remove_readytorun(dtcb);
     }
 
+  /* The task is off its CPU and cannot end by itself any more: its pid
+   * hash share keeps the TCB until nxsched_release_tcb() below.
+   */
+
+  nxsched_put_tcb(dtcb);
   dtcb->task_state = task_state;
 
   /* Perform common task termination logic.  We need to do
@@ -245,6 +245,18 @@ int nxtask_terminate(pid_t pid)
   nxtask_exithook(dtcb, EXIT_SUCCESS);
 
   leave_critical_section(flags);
+
+#ifndef CONFIG_DISABLE_POSIX_TIMERS
+  /* Release any timers that the task might hold.  We do this
+   * before release the PID because it may still be trying to
+   * deliver signals.
+   */
+
+  timer_deleteall(dtcb->pid);
+#endif
+
+  nxsched_releasepid(pid);
+
   /* Since all tasks pass through this function as the final step in their
    * exit sequence, this is an appropriate place to inform any
    * instrumentation layer that the task no longer exists.

@@ -89,8 +89,27 @@ static void release_tcb_cb(FAR void *arg)
     {
       group_drop(tcb->group);
     }
+}
 
-  nxsem_destroy(&tcb->exit_sem);
+/****************************************************************************
+ * Name: nxsched_free_tcb
+ *
+ * Description:
+ *   Release a TCB whose last reference has gone.  A TCB that the caller
+ *   owns (no TCB_FLAG_FREE_TCB) only has its resources released.
+ *
+ ****************************************************************************/
+
+void nxsched_free_tcb(FAR struct tcb_s *tcb)
+{
+  if (tcb->flags & TCB_FLAG_FREE_TCB)
+    {
+      kmm_delayfreecb(tcb, release_tcb_cb);
+    }
+  else
+    {
+      release_tcb_cb(tcb);
+    }
 }
 
 /****************************************************************************
@@ -108,9 +127,8 @@ void nxsched_releasepid(pid_t pid)
 {
   irqstate_t flags = enter_critical_section();
   int hash_ndx = PIDHASH(pid);
-  FAR struct tcb_s *tcb = g_pidhash[hash_ndx];
 
-  DEBUGASSERT(tcb);
+  DEBUGASSERT(g_pidhash[hash_ndx] != NULL);
 #ifndef CONFIG_SCHED_CPULOAD_NONE
   /* Decrement the total CPU load count held by this thread from the
    * total for all threads.
@@ -125,17 +143,8 @@ void nxsched_releasepid(pid_t pid)
    */
 
   g_pidhash[hash_ndx] = NULL;
-  DEBUGASSERT(atomic_read(&tcb->refs) > 0);
-  atomic_sub(&tcb->refs, 1);
 
   leave_critical_section(flags);
-
-  /* Wait tcb->refs to be 0 */
-
-  while (atomic_read(&tcb->refs))
-    {
-      nxsem_wait(&tcb->exit_sem);
-    }
 }
 
 /****************************************************************************
@@ -195,17 +204,14 @@ int nxsched_release_tcb(FAR struct tcb_s *tcb, uint8_t ttype)
       nxtask_resume_vfork(tcb);
 #endif
 
-      /* And, finally, release the TCB itself */
+      /* The pid hash share is dropped here, not in nxsched_releasepid():
+       * whoever drops the last share, this or nxsched_put_tcb(), frees
+       * the TCB.  A TCB that never got a pid has no share.
+       */
 
-      if (tcb->flags & TCB_FLAG_FREE_TCB)
+      if (atomic_read(&tcb->refs) == 0 || atomic_sub(&tcb->refs, 1) == 1)
         {
-          kmm_delayfreecb(tcb, release_tcb_cb);
-        }
-      else
-        {
-          /* A TCB that the caller owns: release its resources only */
-
-          release_tcb_cb(tcb);
+          nxsched_free_tcb(tcb);
         }
     }
 

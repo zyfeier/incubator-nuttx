@@ -36,7 +36,6 @@
 #include <nuttx/debug.h>
 
 #include <nuttx/arch.h>
-#include <nuttx/sched.h>
 #include <nuttx/signal.h>
 
 #include "sched/sched.h"
@@ -77,6 +76,7 @@ void nx_pthread_exit(FAR void *exit_value)
   DEBUGASSERT(tcb != NULL);
 
   nxtask_kcancel_exit(tcb);
+  atomic_or(&tcb->shared_flags, TCB_FLAG_EXIT_PROCESSING);
 
   /* Block any signal actions that would awaken us while were
    * are performing the JOIN handshake.
@@ -99,20 +99,6 @@ void nx_pthread_exit(FAR void *exit_value)
       _exit(EXIT_FAILURE);
     }
 
-  if ((atomic_or(&tcb->shared_flags, TCB_FLAG_EXIT_PROCESSING) &
-       TCB_FLAG_EXIT_PROCESSING) != 0)
-    {
-      /* If the TCB is already in the exiting state, we
-       * should allow the killing task to execute normally first.
-       * We stop the execution here.
-       */
-
-      for (; ; )
-        {
-          usleep(1000);
-        }
-    }
-
 #ifndef CONFIG_DISABLE_POSIX_TIMERS
   /* Release any timers that the task might hold.  We do this
    * before release the PID because it may still be trying to
@@ -121,6 +107,10 @@ void nx_pthread_exit(FAR void *exit_value)
 
   timer_deleteall(tcb->pid);
 #endif
+
+  /* Make sure that we are in a critical section with local interrupts.
+   * The IRQ state will be restored when the next task is started.
+   */
 
   enter_critical_section();
 
@@ -138,9 +128,8 @@ void nx_pthread_exit(FAR void *exit_value)
 
   nxtask_exithook(tcb, status);
 
-  /* In nxtask_exithook, nxmutex_lock is used, and nxmutex_lock depends
-   * on nxsched_get_tcb. Therefore, we move nxsched_releasepid
-   * to this position.
+  /* nxtask_exithook() takes mutexes, which look the holder up with
+   * nxsched_get_tcb(): release the pid only after it.
    */
 
   nxsched_releasepid(tcb->pid);
