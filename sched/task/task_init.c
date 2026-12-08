@@ -305,6 +305,17 @@ errout_with_group:
 
   group_leave(tcb);
 
+  /* group_leave() does not free the group: the release of the TCB
+   * does, and the caller frees this TCB without that release.
+   */
+
+  if (tcb->group != NULL && ttype != TCB_FLAG_TTYPE_KERNEL)
+    {
+      group_drop(tcb->group);
+    }
+
+  tcb->group = NULL;
+
   sched_trace_end();
   return ret;
 }

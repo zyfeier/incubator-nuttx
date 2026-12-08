@@ -293,22 +293,13 @@ void group_drop(FAR struct task_group_s *group)
 {
   /* Free the group when tg_refs reaches zero.  Every group member holds one
    * reference (the main task's is taken in group_allocate, each pthread's
-   * in group_join) and drops it here, so the count reaching zero means the
-   * last member is gone and group_release() has already run.
+   * in group_join), and so does a waitpid() waiter (group_add_waiter()),
+   * and each drops it here: the count reaching zero means the last member
+   * and the last waiter are gone and group_release() has already run.
    */
 
   if (atomic_sub(&group->tg_refs, 1) == 1)
     {
-#if defined(CONFIG_SCHED_WAITPID) && !defined(CONFIG_SCHED_HAVE_PARENT)
-      /* Keep the group until pending waitpid() waiters have drained. */
-
-      if (group->tg_nwaiters > 0)
-        {
-          sinfo("Keep group %p (waiters > 0)\n", group);
-          return;
-        }
-#endif
-
 #ifdef CONFIG_SIGNAL_FD
       /* Free the lazily-allocated signalfd poll waiter array, if any. */
 

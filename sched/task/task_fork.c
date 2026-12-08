@@ -530,6 +530,9 @@ errout_with_tcb:
     }
 #endif
 
+  /* As nxtask_uninit(): release the group that group_allocate() made */
+
+  group_leave((FAR struct tcb_s *)child);
   nxsched_release_tcb((FAR struct tcb_s *)child, ttype);
 errout:
   if (parent != ptcb)
@@ -695,8 +698,9 @@ void nxtask_abort_fork(FAR struct tcb_s *child, int errcode)
     }
 #endif
 
-  /* Release the TCB */
+  /* Release the group and the TCB, as nxtask_uninit() */
 
+  group_leave(child);
   nxsched_release_tcb(child, child->flags & TCB_FLAG_TTYPE_MASK);
   set_errno(errcode);
 }

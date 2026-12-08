@@ -53,6 +53,7 @@ void group_add_waiter(FAR struct task_group_s *group)
 {
   group->tg_nwaiters++;
   DEBUGASSERT(group->tg_nwaiters > 0);
+  atomic_add(&group->tg_refs, 1);
 }
 
 /****************************************************************************

@@ -261,8 +261,6 @@ pid_t nxsched_waitpid(pid_t pid, FAR int *stat_loc, int options)
               ret = nxsem_wait(&group->tg_exitsem);
             }
 
-          group_del_waiter(group);
-
           if (ret >= 0)
             {
               nxsched_reaped(pid);
@@ -289,6 +287,10 @@ pid_t nxsched_waitpid(pid_t pid, FAR int *stat_loc, int options)
                   pid = ret;
                 }
             }
+
+          /* The group can go with the waiter's reference: done with it */
+
+          group_del_waiter(group);
 
           /* On success, return the PID */
 
