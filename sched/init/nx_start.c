@@ -637,6 +637,10 @@ void nx_start(void)
   set_initstate(OSINIT_BOOT);
   sched_trace_mark("BOOT");
 
+  /* Initialize the IDLE task TCB *******************************************/
+
+  idle_task_initialize();
+
 #ifdef CONFIG_SCHED_WORKQUEUE
   work_initialize();
 #endif
@@ -652,10 +656,6 @@ void nx_start(void)
   /* Initialize task list table *********************************************/
 
   tasklist_initialize();
-
-  /* Initialize the IDLE task TCB *******************************************/
-
-  idle_task_initialize();
 
   /* Task lists are initialized */
 
